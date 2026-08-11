@@ -1,6 +1,10 @@
 target/
+**/target/
 *.class
+**/*.class
 .idea/
 *.iml
 *.log
 .DS_Store
+~$*
+.vscode/

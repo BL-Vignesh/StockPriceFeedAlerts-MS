@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" 
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" 
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" 
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI" 
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn" 
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+                  id="Definitions_1" 
+                  targetNamespace="http://bpmn.io/schema/bpmn" 
+                  exporter="Camunda Modeler" 
+                  exporterVersion="5.2.0">
+  
+  <bpmn:process id="portfolio-onboarding" name="Portfolio &amp; Alert System Lifecycle" isExecutable="true" camunda:historyTimeToLive="180">
+    
+    <!-- ── START EVENT: Session Initiated ── -->
+    <bpmn:startEvent id="StartEvent_Session" name="User Session Initiated">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    
+    <!-- ── STEP 1: Register User ── -->
+    <bpmn:serviceTask id="Task_Register" name="Register User &amp; Profile Setup" camunda:expression="${true}">
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    
+    <!-- ── STEP 2: Authenticate User ── -->
+    <bpmn:serviceTask id="Task_Auth" name="Generate JWT Token Session" camunda:expression="${true}">
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:outgoing>Flow_3</bpmn:outgoing>
+    </bpmn:serviceTask>
+    
+    <!-- ── STEP 3: Manage Portfolio (User Form Input) ── -->
+    <bpmn:userTask id="Task_Portfolio" name="Configure Stock Portfolio">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="userEmail" label="Notification Email" type="string" defaultValue="user@example.com" />
+          <camunda:formField id="stockSymbol" label="Stock Ticker Symbol" type="string" defaultValue="AAPL" />
+          <camunda:formField id="buyPrice" label="Stock Purchase Price ($)" type="long" defaultValue="180" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_3</bpmn:incoming>
+      <bpmn:outgoing>Flow_4</bpmn:outgoing>
+    </bpmn:userTask>
+    
+    <!-- ── STEP 4: Set Alert Limits (User Form Input) ── -->
+    <bpmn:userTask id="Task_AlertConfig" name="Set Stock Price Alert Limits">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="currentPrice" label="Current Market Price ($)" type="long" defaultValue="215" />
+          <camunda:formField id="alertUpperLimit" label="Upper Price Alert Threshold ($)" type="long" defaultValue="200" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_4</bpmn:incoming>
+      <bpmn:outgoing>Flow_5</bpmn:outgoing>
+    </bpmn:userTask>
+    
+    <!-- ── STEP 5: Check Price Threshold (Native JUEL Expression - No ScriptEngine needed) ── -->
+    <bpmn:serviceTask id="Task_MarketFeed" name="Check Price Threshold" camunda:expression="${execution.setVariable('isBreached', currentPrice &gt;= alertUpperLimit)}">
+      <bpmn:incoming>Flow_5</bpmn:incoming>
+      <bpmn:outgoing>Flow_6</bpmn:outgoing>
+    </bpmn:serviceTask>
+    
+    <!-- ── STEP 6: Exclusive Gateway: Trigger Threshold Crossed? ── -->
+    <bpmn:exclusiveGateway id="Gateway_CheckTrigger" name="Alert Limits Crossed?">
+      <bpmn:incoming>Flow_6</bpmn:incoming>
+      <bpmn:outgoing>Flow_Crossed</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Loopback</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    
+    <!-- ── STEP 7: Publish Price Event to Real-Time Kafka Stream ── -->
+    <bpmn:serviceTask id="Task_PublishKafka" name="Publish Alert Event to Kafka" camunda:delegateExpression="${kafkaPublishDelegate}">
+      <bpmn:incoming>Flow_Crossed</bpmn:incoming>
+      <bpmn:outgoing>Flow_9</bpmn:outgoing>
+    </bpmn:serviceTask>
+    
+    <!-- ── STEP 8: Dispatch Real-Time Email Notification ── -->
+    <bpmn:serviceTask id="Task_RouteRabbit" name="Dispatch Real-Time Email Alert" camunda:delegateExpression="${realTimeEmailDelegate}">
+      <bpmn:incoming>Flow_9</bpmn:incoming>
+      <bpmn:outgoing>Flow_10</bpmn:outgoing>
+    </bpmn:serviceTask>
+    
+    <!-- ── STEP 9: Deliver Alert Notification (Final User Task View) ── -->
+    <bpmn:userTask id="Task_SendAlert" name="View Triggered Email Alert Audit Log">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="userEmail" label="Recipient Email" type="string" />
+          <camunda:formField id="stockSymbol" label="Stock Symbol" type="string" />
+          <camunda:formField id="currentPrice" label="Triggered Price ($)" type="long" />
+          <camunda:formField id="alertUpperLimit" label="Breached Threshold ($)" type="long" />
+          <camunda:formField id="kafkaStatus" label="Real-Time Kafka Status" type="string" />
+          <camunda:formField id="emailSentStatus" label="Real-Time Email Status" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_10</bpmn:incoming>
+      <bpmn:outgoing>Flow_11</bpmn:outgoing>
+    </bpmn:userTask>
+    
+    <!-- ── END EVENT: Alert Sent ── -->
+    <bpmn:endEvent id="EndEvent_AlertSent" name="Alert Notification Successfully Sent">
+      <bpmn:incoming>Flow_11</bpmn:incoming>
+    </bpmn:endEvent>
+    
+    <!-- ── Flow Definitions ── -->
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_Session" targetRef="Task_Register" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_Register" targetRef="Task_Auth" />
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="Task_Auth" targetRef="Task_Portfolio" />
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="Task_Portfolio" targetRef="Task_AlertConfig" />
+    <bpmn:sequenceFlow id="Flow_5" sourceRef="Task_AlertConfig" targetRef="Task_MarketFeed" />
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="Task_MarketFeed" targetRef="Gateway_CheckTrigger" />
+    
+    <!-- Conditional flows for threshold check (Native JUEL Expression) -->
+    <bpmn:sequenceFlow id="Flow_Crossed" name="Yes (Price Exceeds Limits)" sourceRef="Gateway_CheckTrigger" targetRef="Task_PublishKafka">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${currentPrice &gt;= alertUpperLimit}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    
+    <bpmn:sequenceFlow id="Flow_Loopback" name="No (Within Limits)" sourceRef="Gateway_CheckTrigger" targetRef="Task_Portfolio">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${currentPrice &lt; alertUpperLimit}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    
+    <bpmn:sequenceFlow id="Flow_9" sourceRef="Task_PublishKafka" targetRef="Task_RouteRabbit" />
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="Task_RouteRabbit" targetRef="Task_SendAlert" />
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="Task_SendAlert" targetRef="EndEvent_AlertSent" />
+    
+  </bpmn:process>
+  
+  <!-- ── BPMN DIAGRAM INTERCHANGE (DI Layout Coordinates) ── -->
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="portfolio-onboarding">
+      
+      <!-- Start Event Shape -->
+      <bpmndi:BPMNShape id="_BPMNShape_StartEvent_Session" bpmnElement="StartEvent_Session">
+        <dc:Bounds x="150" y="100" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="130" y="143" width="76" height="20" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 1: Register User -->
+      <bpmndi:BPMNShape id="Task_Register_di" bpmnElement="Task_Register">
+        <dc:Bounds x="240" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 2: Auth -->
+      <bpmndi:BPMNShape id="Task_Auth_di" bpmnElement="Task_Auth">
+        <dc:Bounds x="390" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 3: Portfolio -->
+      <bpmndi:BPMNShape id="Task_Portfolio_di" bpmnElement="Task_Portfolio">
+        <dc:Bounds x="540" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 4: Alert Config -->
+      <bpmndi:BPMNShape id="Task_AlertConfig_di" bpmnElement="Task_AlertConfig">
+        <dc:Bounds x="690" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 5: Market Feed -->
+      <bpmndi:BPMNShape id="Task_MarketFeed_di" bpmnElement="Task_MarketFeed">
+        <dc:Bounds x="840" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 6: Exclusive Gateway -->
+      <bpmndi:BPMNShape id="Gateway_CheckTrigger_di" bpmnElement="Gateway_CheckTrigger" isMarkerVisible="true">
+        <dc:Bounds x="1000" y="93" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="996" y="150" width="60" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 7: Publish Event to Kafka -->
+      <bpmndi:BPMNShape id="Task_PublishKafka_di" bpmnElement="Task_PublishKafka">
+        <dc:Bounds x="1120" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 8: Route RabbitMQ -->
+      <bpmndi:BPMNShape id="Task_RouteRabbit_di" bpmnElement="Task_RouteRabbit">
+        <dc:Bounds x="1270" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- Step 9: Send Alert Message -->
+      <bpmndi:BPMNShape id="Task_SendAlert_di" bpmnElement="Task_SendAlert">
+        <dc:Bounds x="1420" y="78" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      
+      <!-- End Event Shape -->
+      <bpmndi:BPMNShape id="EndEvent_AlertSent_di" bpmnElement="EndEvent_AlertSent">
+        <dc:Bounds x="1580" y="100" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1560" y="143" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      
+      <!-- ── Edge Connectors (Flow Lines) ── -->
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="186" y="118" />
+        <di:waypoint x="240" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="350" y="118" />
+        <di:waypoint x="390" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
+        <di:waypoint x="500" y="118" />
+        <di:waypoint x="540" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4">
+        <di:waypoint x="650" y="118" />
+        <di:waypoint x="690" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5">
+        <di:waypoint x="800" y="118" />
+        <di:waypoint x="840" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6">
+        <di:waypoint x="950" y="118" />
+        <di:waypoint x="1000" y="118" />
+      </bpmndi:BPMNEdge>
+      
+      <bpmndi:BPMNEdge id="Flow_Crossed_di" bpmnElement="Flow_Crossed">
+        <di:waypoint x="1050" y="118" />
+        <di:waypoint x="1120" y="118" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1051" y="90" width="67" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      
+      <bpmndi:BPMNEdge id="Flow_Loopback_di" bpmnElement="Flow_Loopback">
+        <di:waypoint x="1025" y="93" />
+        <di:waypoint x="1025" y="45" />
+        <di:waypoint x="895" y="45" />
+        <di:waypoint x="895" y="78" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="925" y="27" width="85" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      
+      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9">
+        <di:waypoint x="1230" y="118" />
+        <di:waypoint x="1270" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10">
+        <di:waypoint x="1380" y="118" />
+        <di:waypoint x="1420" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11">
+        <di:waypoint x="1530" y="118" />
+        <di:waypoint x="1580" y="118" />
+      </bpmndi:BPMNEdge>
+      
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

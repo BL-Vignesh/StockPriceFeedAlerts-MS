@@ -1,0 +1,39 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: workflow-service
+
+  # In-memory H2 Database configuration for Camunda Engine
+  datasource:
+    url: jdbc:h2:mem:camunda-db;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+# Disable Eureka Client to avoid Jersey classpath conflicts
+eureka:
+  client:
+    enabled: false
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+# Camunda Configuration
+camunda:
+  bpm:
+    # Auto-generate a default administrator on startup
+    admin-user:
+      id: admin
+      password: admin
+      firstName: Admin
+      lastName: User
+      email: admin@localhost
+    # Configure Job Executor for asynchronous tasks
+    job-execution:
+      enabled: true
+      active: true
+    # Auto-deployment of processes on startup
+    auto-deployment:
+      enabled: true
